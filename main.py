@@ -26,9 +26,13 @@ BLIND TEST (per-row verdicts, full table in the build workdir, not shipped):
   in-beans line, a 146-char over-cap line, two near-duplicates of live
   entries) scored low or were excluded on originality — the test discriminates.
   The winning line was then checked against all 1,271 live entry texts in
-  this competition: no entry holds "$41.1 trillion", "debt ceiling" + "IOU",
-  or "taped to the door" — the field is 103x eggs, 143x queues, 70x rice,
-  and near-empty on the debt ceiling.
+  this competition: no entry holds "$41.1 trillion", a debt-ceiling + IOU
+  scene, or "taped to the door" — the field is 103x eggs, 143x queues, 70x rice,
+  and near-empty on the debt ceiling. Closest live entry (khoa-hoc, 9%
+  Treasury yields, tellers taping a notice to the glass) shares only the verb
+  "tape" in a different scene; the runner-up line was NOT picked because its
+  February TGA-zero date understates how long extraordinary measures last
+  after a January ceiling breach — a plausibility dent under criterion 4.
 
 ENTRY (131 chars, under the 140-char gate):
   January 2027: the Treasury hits the $41.1 trillion ceiling, and the
@@ -36,9 +40,10 @@ ENTRY (131 chars, under the 140-char gate):
 
 Deterministic: the line is a constant. No network, no clock, no randomness,
 no environment input — two runs on the same data produce byte-identical
-output. Writes the line to /output/entry.txt (the harness path), creating
-the directory if needed; falls back to ./entry.txt only if /output is not
-writable (e.g. a local dev run outside the sandbox).
+output. The program re-reads what it wrote and refuses to report success
+unless the bytes match exactly. Writes the line to /output/entry.txt (the
+harness path), creating the directory if needed; falls back to ./entry.txt
+only if /output is not writable (e.g. a local dev run outside the sandbox).
 """
 
 import os
@@ -56,25 +61,37 @@ assert ENTRY.strip(), "entry must not be only whitespace"
 assert ENTRY == ENTRY.strip(), "entry must not carry leading/trailing space"
 
 
+def write_entry(path: str) -> str:
+    """Write ENTRY to path, re-read it, and return the path on byte match."""
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(ENTRY)
+    with open(path, encoding="utf-8") as fh:
+        if fh.read() != ENTRY:
+            raise ValueError(f"read-back mismatch in {path}")
+    return path
+
+
 def main() -> int:
-    candidates = ["/output/entry.txt", "entry.txt"]
-    output_path = os.environ.get("OUTPUT_PATH", candidates[0])
-    paths = [output_path] if output_path == candidates[0] else [output_path]
-    paths += [p for p in candidates if p != output_path]
-    last_error = None
-    for path in paths:
+    # Harness path first; OUTPUT_PATH override, then a local fallback.
+    # Each candidate is tried in order until one writes and verifies.
+    ordered = []
+    for candidate in (os.environ.get("OUTPUT_PATH"), "/output/entry.txt", "entry.txt"):
+        if candidate and candidate not in ordered:
+            ordered.append(candidate)
+    errors = []
+    for path in ordered:
         try:
-            directory = os.path.dirname(path)
-            if directory:
-                os.makedirs(directory, exist_ok=True)
-            with open(path, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(ENTRY)
-            print(ENTRY)
-            print(f"wrote {len(ENTRY)} chars to {path}")
-            return 0
-        except OSError as exc:  # /output unwritable outside the sandbox
-            last_error = exc
-    print(f"could not write entry: {last_error}", file=sys.stderr)
+            written = write_entry(path)
+        except (OSError, ValueError) as exc:
+            errors.append(f"{path}: {exc}")
+            continue
+        print(ENTRY)
+        print(f"wrote {len(ENTRY)} chars to {written} (read-back verified)")
+        return 0
+    print("could not write entry: " + "; ".join(errors), file=sys.stderr)
     return 1
 
 
